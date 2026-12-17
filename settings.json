@@ -6,8 +6,8 @@
     "type": "offline"
   },
   "server": {
-    "ip": "AsagleSiL.aternos.me",
-    "port": 60064,
+    "ip": "slobtest1.aternos.me",
+    "port": 27586,
     "version": "",
     "try-creative": false
   },
