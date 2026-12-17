@@ -1975,6 +1975,171 @@ function sendDiscordWebhook(content, color = 0x0099ff) {
 }
 
 // ============================================================
+// DISCORD BOT - FIXED STATUS MESSAGE
+// Uses the Discord Bot account (not the existing webhook).
+// Environment variables:
+//   DISCORD_BOT_TOKEN
+//   DISCORD_CHANNEL_ID
+//   DISCORD_STATUS_MESSAGE_ID (optional; set after first message)
+// ============================================================
+
+const DISCORD_BOT_TOKEN = process.env.DISCORD_BOT_TOKEN;
+const DISCORD_CHANNEL_ID = process.env.DISCORD_CHANNEL_ID;
+let discordStatusMessageId =
+  process.env.DISCORD_STATUS_MESSAGE_ID || null;
+
+const DISCORD_STATUS_TEXT = "Minecraft Bot 稼働中！";
+const DISCORD_STATUS_INTERVAL = 60 * 1000;
+
+let discordStatusTimer = null;
+let discordStatusSending = false;
+
+function sendDiscordBotRequest(method, path, payload) {
+  return new Promise((resolve, reject) => {
+    const body = payload ? JSON.stringify(payload) : "";
+
+    const options = {
+      hostname: "discord.com",
+      port: 443,
+      path,
+      method,
+      headers: {
+        Authorization: `Bot ${DISCORD_BOT_TOKEN}`,
+        "Content-Type": "application/json",
+        "Content-Length": Buffer.byteLength(body, "utf8"),
+      },
+    };
+
+    const req = https.request(options, (res) => {
+      let responseData = "";
+
+      res.on("data", (chunk) => {
+        responseData += chunk;
+      });
+
+      res.on("end", () => {
+        let data = {};
+        try {
+          data = responseData ? JSON.parse(responseData) : {};
+        } catch (_) {}
+
+        resolve({ statusCode: res.statusCode, data });
+      });
+    });
+
+    req.on("error", reject);
+    if (body) req.write(body);
+    req.end();
+  });
+}
+
+async function updateDiscordStatusMessage() {
+  if (discordStatusSending) return;
+
+  if (!DISCORD_BOT_TOKEN || !DISCORD_CHANNEL_ID) {
+    if (!updateDiscordStatusMessage.missingConfigLogged) {
+      addLog(
+        "[Discord Bot] Disabled: set DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID.",
+      );
+      updateDiscordStatusMessage.missingConfigLogged = true;
+    }
+    return;
+  }
+
+  discordStatusSending = true;
+  let nextDelay = DISCORD_STATUS_INTERVAL;
+
+  try {
+    const payload = {
+      content: DISCORD_STATUS_TEXT,
+      allowed_mentions: { parse: [] },
+    };
+
+    let result;
+
+    if (discordStatusMessageId) {
+      result = await sendDiscordBotRequest(
+        "PATCH",
+        `/api/v10/channels/${DISCORD_CHANNEL_ID}/messages/${discordStatusMessageId}`,
+        payload,
+      );
+
+      // If the saved message was deleted, create a replacement.
+      if (
+        result.statusCode === 404 &&
+        result.data.code === 10008
+      ) {
+        addLog(
+          "[Discord Bot] Previous status message was deleted. Creating a replacement.",
+        );
+        discordStatusMessageId = null;
+      }
+    }
+
+    if (!discordStatusMessageId) {
+      result = await sendDiscordBotRequest(
+        "POST",
+        `/api/v10/channels/${DISCORD_CHANNEL_ID}/messages`,
+        payload,
+      );
+
+      if (
+        result.statusCode >= 200 &&
+        result.statusCode < 300 &&
+        result.data.id
+      ) {
+        discordStatusMessageId = result.data.id;
+        addLog(
+          `[Discord Bot] Status message created. Message ID: ${discordStatusMessageId}`,
+        );
+        addLog(
+          "[Discord Bot] Save this ID as DISCORD_STATUS_MESSAGE_ID in your hosting environment to reuse the same message after restarts.",
+        );
+      }
+    }
+
+    if (result && result.statusCode >= 200 && result.statusCode < 300) {
+      addLog("[Discord Bot] Fixed status message updated.");
+    } else if (result && result.statusCode === 429) {
+      const retryAfter = Number(result.data.retry_after || 60);
+      nextDelay = Math.max(retryAfter * 1000, 1000);
+      addLog(`[Discord Bot] Rate limited. Retrying in ${retryAfter}s.`);
+    } else if (result) {
+      addLog(
+        `[Discord Bot] API error: HTTP ${result.statusCode} ${JSON.stringify(result.data)}`,
+      );
+    }
+  } catch (err) {
+    addLog(`[Discord Bot] Request error: ${err.message}`);
+  } finally {
+    discordStatusSending = false;
+
+    if (discordStatusTimer) clearTimeout(discordStatusTimer);
+    discordStatusTimer = setTimeout(
+      updateDiscordStatusMessage,
+      nextDelay,
+    );
+  }
+}
+
+function startDiscordStatusBot() {
+  if (!DISCORD_BOT_TOKEN || !DISCORD_CHANNEL_ID) {
+    addLog(
+      "[Discord Bot] Disabled: DISCORD_BOT_TOKEN or DISCORD_CHANNEL_ID is missing.",
+    );
+    return;
+  }
+
+  if (discordStatusTimer) {
+    clearTimeout(discordStatusTimer);
+    discordStatusTimer = null;
+  }
+
+  addLog("[Discord Bot] Fixed status message system started.");
+  updateDiscordStatusMessage();
+}
+
+// ============================================================
 // CRASH RECOVERY - IMMORTAL MODE
 // FIX: guard against uncaughtException stacking reconnects when isReconnecting is already true
 // ============================================================
@@ -2076,4 +2241,8 @@ addLog(
 );
 addLog("=".repeat(50));
 
+// Start the Discord fixed-status message independently of Minecraft.
+startDiscordStatusBot();
+
+// Start the Minecraft AFK bot.
 createBot();
