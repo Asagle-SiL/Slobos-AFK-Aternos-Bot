@@ -2241,8 +2241,25 @@ addLog(
 );
 addLog("=".repeat(50));
 
-// Start the Discord fixed-status message independently of Minecraft.
-startDiscordStatusBot();
+// Discord startup diagnostics
+console.log("[DEBUG] index.js:", __filename);
+console.log(
+  "[DEBUG] Discord token configured:",
+  Boolean(process.env.DISCORD_BOT_TOKEN)
+);
+console.log(
+  "[DEBUG] Discord channel configured:",
+  Boolean(process.env.DISCORD_CHANNEL_ID)
+);
+
+console.log("[DEBUG] Before startDiscordStatusBot");
+
+try {
+  startDiscordStatusBot();
+  console.log("[DEBUG] After startDiscordStatusBot");
+} catch (error) {
+  console.error("[DEBUG] Discord startup error:", error);
+}
 
 // Start the Minecraft AFK bot.
 createBot();
