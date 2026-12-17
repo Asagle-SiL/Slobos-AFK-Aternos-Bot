@@ -2062,6 +2062,99 @@ process.on("SIGINT", () => {
   addLog("[System] SIGINT received — ignoring, bot will stay alive.");
 });
 
+// ============================================================
+// DISCORD BOT - PERIODIC FIXED STATUS MESSAGE
+// Uses Discord's official Bot REST API; no extra npm package required.
+// Configure DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID in the host panel.
+// ============================================================
+const DISCORD_BOT_TOKEN = process.env.DISCORD_BOT_TOKEN;
+const DISCORD_CHANNEL_ID = process.env.DISCORD_CHANNEL_ID;
+const DISCORD_STATUS_MESSAGE = "Minecraft Bot 稼働中！";
+const DISCORD_STATUS_INTERVAL_MS = 3000;
+let discordStatusTimer = null;
+let discordStatusSending = false;
+let discordStatusRetryAfter = 0;
+
+function sendDiscordStatusMessage() {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify({ content: DISCORD_STATUS_MESSAGE });
+    const request = https.request(
+      {
+        hostname: "discord.com",
+        port: 443,
+        path: `/api/v10/channels/${DISCORD_CHANNEL_ID}/messages`,
+        method: "POST",
+        headers: {
+          Authorization: `Bot ${DISCORD_BOT_TOKEN}`,
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(payload, "utf8"),
+        },
+      },
+      (response) => {
+        let responseBody = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk) => { responseBody += chunk; });
+        response.on("end", () => {
+          if (response.statusCode >= 200 && response.statusCode < 300) {
+            resolve();
+            return;
+          }
+
+          if (response.statusCode === 429) {
+            try {
+              const data = JSON.parse(responseBody);
+              const retryMs = Math.ceil(Number(data.retry_after || 3) * 1000);
+              discordStatusRetryAfter = Date.now() + retryMs;
+              addLog(`[Discord Bot] Rate limited; retrying after ${retryMs}ms`);
+            } catch (_) {
+              discordStatusRetryAfter = Date.now() + 5000;
+              addLog("[Discord Bot] Rate limited; retrying in 5 seconds");
+            }
+            resolve();
+            return;
+          }
+
+          addLog(`[Discord Bot] API error ${response.statusCode}: ${responseBody.slice(0, 300)}`);
+          resolve();
+        });
+      },
+    );
+
+    request.on("error", reject);
+    request.write(payload);
+    request.end();
+  });
+}
+
+function startDiscordStatusPoster() {
+  if (!DISCORD_BOT_TOKEN || !DISCORD_CHANNEL_ID) {
+    addLog("[Discord Bot] Disabled: set DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID environment variables");
+    return;
+  }
+
+  if (!/^\d{17,20}$/.test(DISCORD_CHANNEL_ID)) {
+    addLog("[Discord Bot] Disabled: DISCORD_CHANNEL_ID is not a valid Discord channel ID");
+    return;
+  }
+
+  if (discordStatusTimer) return;
+
+  addLog('[Discord Bot] Status poster started (every 3 seconds)');
+  discordStatusTimer = setInterval(async () => {
+    if (discordStatusSending || Date.now() < discordStatusRetryAfter) return;
+    discordStatusSending = true;
+    try {
+      await sendDiscordStatusMessage();
+    } catch (error) {
+      addLog(`[Discord Bot] Send failed: ${error.message}`);
+    } finally {
+      discordStatusSending = false;
+    }
+  }, DISCORD_STATUS_INTERVAL_MS);
+}
+
+startDiscordStatusPoster();
+
 // =============================
 //===============================
 // START THE BOT
