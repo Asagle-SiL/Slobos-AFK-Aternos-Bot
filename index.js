@@ -1,5 +1,8 @@
 "use strict";
 
+// Load SillyDev .env variables before importing modules that read process.env.
+require("dotenv").config();
+
 const { addLog, getLogs } = require("./logger");
 const mineflayer = require("mineflayer");
 const { Movements, pathfinder, goals } = require("mineflayer-pathfinder");
