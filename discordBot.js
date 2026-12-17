@@ -8,9 +8,10 @@ const TOKEN = process.env.DISCORD_BOT_TOKEN;
 const CHANNEL_ID = process.env.DISCORD_CHANNEL_ID;
 const MESSAGE = process.env.DISCORD_MESSAGE;
 
+// 削除キーワード（カンマ区切り）
 const DELETE_KEYWORDS = (process.env.DISCORD_DELETE_KEYWORDS || "")
   .split(",")
-  .map((keyword) => keyword.trim().toLocaleLowerCase())
+  .map((keyword) => keyword.trim().toLowerCase())
   .filter(Boolean);
 
 const INTERVAL_MS = 3000;
@@ -20,6 +21,7 @@ let sendTimer = null;
 let isSending = false;
 let stopping = false;
 
+// Discordメッセージ送信
 async function sendMessage(channel) {
   if (stopping || isSending) return;
 
@@ -39,6 +41,7 @@ async function sendMessage(channel) {
   }
 }
 
+// Discord Bot起動
 async function startDiscordBot() {
   if (!TOKEN && !CHANNEL_ID && !MESSAGE) {
     addLog("[Discord] Disabled: Discord environment variables are not configured.");
@@ -49,6 +52,8 @@ async function startDiscordBot() {
     addLog("[Discord] Not started: set DISCORD_BOT_TOKEN, DISCORD_CHANNEL_ID, and DISCORD_MESSAGE.");
     return;
   }
+
+  stopping = false;
 
   client = new Client({
     intents: [
@@ -62,11 +67,16 @@ async function startDiscordBot() {
   client.on("messageCreate", async (message) => {
     if (!DELETE_KEYWORDS.length) return;
 
-    // 指定チャンネル以外とBot自身のメッセージは無視
-    if (message.channelId !== CHANNEL_ID || message.author?.bot) return;
+    // 指定チャンネル以外は無視
+    if (message.channelId !== CHANNEL_ID) return;
 
-    const content = (message.content || "").toLocaleLowerCase();
+    // 自分自身のBotのメッセージだけ除外
+    if (message.author?.id === client.user?.id) return;
 
+    // メッセージ本文を小文字に変換
+    const content = (message.content || "").toLowerCase();
+
+    // 削除キーワードが含まれているか確認
     const matchedKeyword = DELETE_KEYWORDS.find((keyword) =>
       content.includes(keyword)
     );
@@ -77,11 +87,11 @@ async function startDiscordBot() {
       await message.delete();
 
       addLog(
-        `[Discord] Deleted a message matching a configured keyword in channel ${CHANNEL_ID}.`
+        `[Discord] Deleted message containing keyword: ${matchedKeyword}`
       );
     } catch (error) {
       addLog(
-        `[Discord] Could not delete a matching message: ${error.message}`
+        `[Discord] Could not delete matching message: ${error.message}`
       );
     }
   });
@@ -138,6 +148,7 @@ async function startDiscordBot() {
   }
 }
 
+// Discord Bot停止
 function stopDiscordBot() {
   stopping = true;
 
