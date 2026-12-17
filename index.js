@@ -8,6 +8,7 @@ const config = require("./settings.json");
 const express = require("express");
 const http = require("http");
 const https = require("https");
+const { startDiscordBot, stopDiscordBot } = require("./discordBot");
 
 // ============================================================
 // EXPRESS SERVER - Keep Render/Aternos alive
@@ -2055,17 +2056,21 @@ process.on("unhandledRejection", (reason) => {
 });
 
 process.on("SIGTERM", () => {
-  addLog("[System] SIGTERM received — ignoring, bot will stay alive.");
+  addLog("[System] SIGTERM received — closing Discord connection.");
+  stopDiscordBot();
 });
 
 process.on("SIGINT", () => {
-  addLog("[System] SIGINT received — ignoring, bot will stay alive.");
+  addLog("[System] SIGINT received — closing Discord connection.");
+  stopDiscordBot();
 });
 
 // =============================
 //===============================
 // START THE BOT
 // ============================================================
+startDiscordBot();
+
 addLog("=".repeat(50));
 addLog("  Minecraft AFK Bot v2.5 - Bug-Fixed Edition");
 addLog("=".repeat(50));
